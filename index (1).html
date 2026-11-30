@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14161c"><title>Kiri Reader</title>
+<style>
+:root{--bg:#14161c;--sf:#1e212a;--ln:#2c303b;--tx:#e9e7e2;--mu:#8d93a3;--ac:#5fd0b0;color-scheme:dark}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,sans-serif;padding-top:env(safe-area-inset-top)}
+button,input{font:inherit;color:inherit}
+#app{height:100%;display:flex;flex-direction:column}
+header{padding:12px 14px 8px}
+h1{font:700 22px Georgia,serif}
+.search{width:100%;margin-top:8px;padding:10px 12px;background:var(--sf);border:1px solid var(--ln);border-radius:10px}
+main{flex:1;overflow:auto;padding:8px 14px 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:12px}
+.card{position:relative;background:none;border:0;text-align:left;cursor:pointer}
+.card img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:8px;background:var(--sf);display:block}
+.card span{display:block;margin-top:4px;font-size:12.5px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.badge{position:absolute;top:6px;left:6px;background:var(--ac);color:#06201a;font:700 11px sans-serif;padding:2px 6px;border-radius:6px}
+nav{display:flex;border-top:1px solid var(--ln);background:var(--sf);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;padding:12px 0;background:none;border:0;color:var(--mu)}
+nav button.on{color:var(--ac);font-weight:700}
+.empty{color:var(--mu);text-align:center;margin-top:60px;padding:0 20px}
+.sheet{position:fixed;inset:0;background:var(--bg);z-index:5;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+.top{display:flex;gap:10px;padding:10px 14px;align-items:center;border-bottom:1px solid var(--ln)}
+.top b{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.btn{background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:8px 12px;cursor:pointer}
+.btn.pri{background:var(--ac);border-color:var(--ac);color:#06201a;font-weight:700}
+.det{display:flex;gap:12px;padding:14px}
+.det img{width:96px;border-radius:8px}
+.det p{color:var(--mu);font-size:13px;margin:4px 0 10px}
+.ch{display:flex;justify-content:space-between;width:100%;text-align:left;padding:12px 14px;background:none;border:0;border-bottom:1px solid var(--ln);cursor:pointer}
+.ch.read{color:var(--mu)}
+.rd{position:fixed;inset:0;background:#000;z-index:9;display:flex;flex-direction:column}
+.rd .bar{position:absolute;left:0;right:0;z-index:2;display:flex;gap:8px;align-items:center;padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top));background:rgba(20,22,28,.92)}
+.rd .bar.b{top:auto;bottom:0;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+.pg{flex:1;overflow:auto;text-align:center}
+.pg img{width:100%;display:block;margin:0 auto}
+.paged{display:flex;align-items:center;justify-content:center;overflow:hidden}
+.paged img{max-width:100%;max-height:100%;width:auto}
+.row{display:flex;justify-content:space-between;align-items:center;padding:14px 0;border-bottom:1px solid var(--ln)}
+.hide{display:none!important}
+textarea.search{font:12px monospace;resize:vertical}.sm{font-size:12px;color:var(--mu)}
+</style></head><body>
+<div id="app"><header><h1 id="ttl">Library</h1><select id="sp" class="search hide"></select><input id="q" class="search hide" type="search" placeholder="Search manga"></header>
+<main id="main"></main>
+<nav><button data-t="lib" class="on">Library</button><button data-t="browse">Browse</button><button data-t="set">Settings</button></nav></div>
+<div id="layer"></div>
+<script>
+const $=s=>document.querySelector(s),API='https://api.mangadex.org';
+const L=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},S=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+let lib=L('lib',{}),rd=L('rd',{}),cfg=L('cfg',{mode:'strip',saver:false}),tab='lib',q='',res=[],busy=false,err='';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const cover=m=>{const c=(m.relationships||[]).find(r=>r.type==='cover_art');return c&&c.attributes?`https://uploads.mangadex.org/covers/${m.id}/${c.attributes.fileName}.256.jpg`:''};
+const name=m=>{const t=m.attributes.title;return t.en||Object.values(t)[0]||'Untitled'};
+const get=async u=>{const r=await fetch(API+u);if(!r.ok)throw new Error('Request failed ('+r.status+')');return r.json()};
+
+const MD={id:'md',name:'MangaDex',
+ async list(q,p){const d=await get(`/manga?limit=30&offset=${(p-1)*30}&includes[]=cover_art&availableTranslatedLanguage[]=en&contentRating[]=safe&contentRating[]=suggestive`+(q?`&title=${encodeURIComponent(q)}`:'&order[followedCount]=desc'));return d.data.map(m=>({id:m.id,title:name(m),cover:cover(m)}))},
+ async chapters(id){const d=await get(`/manga/${id}/feed?translatedLanguage[]=en&order[chapter]=asc&limit=500&includeExternalUrl=0&contentRating[]=safe&contentRating[]=suggestive`);const seen=new Set(),o=[];d.data.forEach(c=>{const n=c.attributes.chapter||'Oneshot';if(c.attributes.pages>0&&!seen.has(n)){seen.add(n);o.push({id:c.id,n,t:c.attributes.title||''})}});return o},
+ async pages(id,o){const d=await get(`/at-home/server/${id}`);const k=o.saver?'dataSaver':'data';return d.chapter[k].map(f=>`${d.baseUrl}/${k}/${d.chapter.hash}/${f}`)}};
+let exts=L('ext',[]),srcs={md:MD},repo=[],emsg='';
+const API_EXT={fetch:(u,o)=>fetch(u,o),json:async(u,o)=>(await fetch(u,o)).json(),text:async(u,o)=>(await fetch(u,o)).text(),parse:h=>new DOMParser().parseFromString(h,'text/html')};
+function compile(e){try{const s=new Function('api',e.code)(API_EXT);if(!s||['list','chapters','pages'].some(k=>typeof s[k]!=='function'))throw new Error('Extension must return list, chapters and pages functions');return {...s,id:e.id,name:e.name||s.name||e.id}}catch(x){e.error=x.message}}
+function rebuild(){srcs={md:MD};exts.forEach(e=>{e.error='';if(e.on!==false){const s=compile(e);if(s)srcs[e.id]=s}})}
+const wrap=(s,a)=>a.map(m=>s.id==='md'?{...m,src:'md'}:{src:s.id,rid:String(m.id),id:s.id+':'+m.id,title:m.title||'Untitled',cover:m.cover||''});
+const ft=async u=>{const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);return r.text()};
+function extUI(){return `<h2 style="font:700 16px Georgia,serif;margin:22px 0 4px">Extensions</h2>
+<p class="sm">Extensions add sources. Only install code you trust: it runs inside this app.</p>
+<div class="row"><span>MangaDex<br><span class="sm">Built in</span></span></div>
+${exts.map(e=>`<div class="row"><span>${esc(e.name)}<br><span class="sm">${e.error?esc(e.error):(e.on===false?'Off':'Active')}</span></span><span><button class="btn" data-eo="${e.id}">${e.on===false?'Turn on':'Turn off'}</button> <button class="btn" data-er="${e.id}">Remove</button></span></div>`).join('')}
+<input id="eu" class="search" placeholder="Extension (.js) or repo (.json) URL"><button class="btn pri" id="ei" style="margin-top:8px">Install from URL</button>
+${repo.map((r,i)=>`<div class="row"><span>${esc(r.name)}<br><span class="sm">${esc(r.desc||'')}</span></span><button class="btn" data-ri="${i}">Install</button></div>`).join('')}
+<textarea id="ec" class="search" rows="4" placeholder="Or paste extension code"></textarea><button class="btn" id="ep" style="margin-top:8px">Install pasted code</button>
+<p class="sm" style="margin-top:8px">${esc(emsg)}</p>`}
+function bindExt(){const m=$('#main'),done=t=>{emsg=t;render()};
+ const inst=code=>{try{const t={code,id:'tmp'},s=compile(t);if(!s)throw new Error(t.error);const id=String(s.name).toLowerCase().replace(/[^a-z0-9]/g,'');if(!id||id==='mangadex')throw new Error('Use a different extension name');exts=exts.filter(e=>e.id!==id);exts.push({id,name:s.name,code,on:true});S('ext',exts);rebuild();done('Installed '+s.name)}catch(x){done('Install failed: '+x.message)}};
+ $('#ei').onclick=async()=>{const u=$('#eu').value.trim();if(!u)return;try{const t=await ft(u),tr=t.trim();if(tr[0]==='['||tr[0]==='{'){const j=JSON.parse(tr);repo=(Array.isArray(j)?j:j.extensions||[]).map(x=>({...x,url:new URL(x.url,u).href}));done(repo.length?'Pick an extension to install.':'This repo is empty.')}else inst(t)}catch(x){done('Could not load: '+x.message)}};
+ $('#ep').onclick=()=>{const c=$('#ec').value.trim();if(c)inst(c)};
+ m.querySelectorAll('[data-ri]').forEach(b=>b.onclick=async()=>{try{inst(await ft(repo[b.dataset.ri].url))}catch(x){done('Could not load: '+x.message)}});
+ m.querySelectorAll('[data-eo]').forEach(b=>b.onclick=()=>{const e=exts.find(x=>x.id===b.dataset.eo);e.on=e.on===false;S('ext',exts);rebuild();render()});
+ m.querySelectorAll('[data-er]').forEach(b=>b.onclick=()=>{exts=exts.filter(x=>x.id!==b.dataset.er);S('ext',exts);rebuild();render()})}
+$('#sp').onchange=e=>{cfg.src=e.target.value;S('cfg',cfg);res=[];load()};
+
+function card(m){return `<button class="card" data-id="${m.id}"><img loading="lazy" src="${esc(m.cover)}" alt=""><span>${esc(m.title)}</span>${m.unread?`<i class="badge">${m.unread}</i>`:''}</button>`}
+function render(){
+  $('#ttl').textContent={lib:'Library',browse:'Browse',set:'Settings'}[tab];
+  $('#q').classList.toggle('hide',tab!=='browse');const sp=$('#sp');sp.classList.toggle('hide',tab!=='browse'||Object.keys(srcs).length<2);sp.innerHTML=Object.values(srcs).map(x=>`<option value="${x.id}" ${x.id===(cfg.src||'md')?'selected':''}>${esc(x.name)}</option>`).join('');
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
+  const m=$('#main');
+  if(tab==='lib'){const a=Object.values(lib);m.innerHTML=a.length?`<div class="grid">${a.map(card).join('')}</div>`:`<p class="empty">Your library is empty. Open Browse, pick a manga and tap Add to library.</p>`;}
+  else if(tab==='browse'){m.innerHTML=busy?'<p class="empty">Loading…</p>':err?`<p class="empty">${esc(err)}<br>Check your connection and try again.</p>`:res.length?`<div class="grid">${res.map(card).join('')}</div>`:'<p class="empty">No results.</p>';}
+  else{m.innerHTML=`<div class="row"><span>Reading mode</span><button class="btn" id="mode">${cfg.mode==='strip'?'Vertical strip':'Paged'}</button></div>
+  <div class="row"><span>Data saver images</span><button class="btn" id="sv">${cfg.saver?'On':'Off'}</button></div>
+  <div class="row"><span>Clear history</span><button class="btn" id="clr">Clear</button></div>
+  ${extUI()}`;
+  $('#mode').onclick=()=>{cfg.mode=cfg.mode==='strip'?'paged':'strip';S('cfg',cfg);render()};
+  $('#sv').onclick=()=>{cfg.saver=!cfg.saver;S('cfg',cfg);render()};
+  $('#clr').onclick=()=>{rd={};S('rd',rd);render()};bindExt();}
+}
+async function load(){busy=true;err='';if(!srcs[cfg.src])cfg.src='md';render();
+  try{const x=srcs[cfg.src];res=wrap(x,await x.list(q,1))}catch(e){err=e.message}
+  busy=false;if(tab==='browse')render()}
+document.querySelector('nav').onclick=e=>{const t=e.target.dataset.t;if(!t)return;tab=t;if(t==='browse'&&!res.length&&!busy)load();render()};
+let tm;$('#q').oninput=e=>{clearTimeout(tm);tm=setTimeout(()=>{q=e.target.value.trim();load()},500)};
+$('#main').onclick=e=>{const c=e.target.closest('.card');if(!c)return;const id=c.dataset.id,m=lib[id]||res.find(x=>x.id===id);openManga(m)};
+
+async function openManga(m){
+  const el=document.createElement('div');el.className='sheet';
+  const paint=(chs,msg)=>{const inL=!!lib[m.id],r=rd[m.id]||{};
+  const next=chs&&chs.find(c=>!r[c.id])||(chs&&chs[0]);
+  el.innerHTML=`<div class="top"><button class="btn" id="bk">Back</button><b>${esc(m.title)}</b></div>
+  <div style="overflow:auto;flex:1"><div class="det"><img src="${esc(m.cover)}" alt=""><div><p>${chs?chs.length+' chapters (English)':msg||'Loading chapters…'}</p>
+  <button class="btn ${inL?'':'pri'}" id="lb">${inL?'In library':'Add to library'}</button>
+  ${next?`<button class="btn pri" id="go" style="margin-left:6px">${Object.keys(r).length?'Continue':'Start'} ch. ${esc(next.n)}</button>`:''}</div></div>
+  ${(chs||[]).slice().reverse().map(c=>`<button class="ch ${r[c.id]?'read':''}" data-id="${c.id}"><span>Ch. ${esc(c.n)}${c.t?' – '+esc(c.t):''}</span><span>${r[c.id]?'Read':''}</span></button>`).join('')}</div>`;
+  el.querySelector('#bk').onclick=()=>{el.remove();render()};
+  el.querySelector('#lb').onclick=()=>{if(lib[m.id])delete lib[m.id];else lib[m.id]={id:m.id,title:m.title,cover:m.cover,src:m.src||'md',rid:m.rid};S('lib',lib);paint(chs,msg)};
+  const go=el.querySelector('#go');if(go)go.onclick=()=>read(chs,chs.indexOf(next),m,()=>paint(chs,msg));
+  el.querySelectorAll('.ch').forEach(b=>b.onclick=()=>read(chs,chs.findIndex(c=>c.id===b.dataset.id),m,()=>paint(chs,msg)))};
+  $('#layer').appendChild(el);paint(null);
+  const sr=srcs[m.src||'md'];if(!sr){paint(null,'This manga needs an extension that is not installed or is turned off.');return}
+  try{const chs=(await sr.chapters(m.rid||m.id)).map(c=>({id:String(c.id),n:String(c.n??''),t:c.t||''}));chs.length?paint(chs):paint(null,'No readable chapters.')}catch(e){paint(null,e.message)}}
+
+async function read(chs,i,m,done){
+  const c=chs[i];if(!c)return;
+  const el=document.createElement('div');el.className='rd';
+  el.innerHTML=`<div class="bar"><button class="btn" id="x">Close</button><b style="flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Ch. ${esc(c.n)}</b><span id="pp"></span></div><div class="pg ${cfg.mode==='paged'?'paged':''}" id="pg"><p class="empty">Loading pages…</p></div>
+  <div class="bar b"><button class="btn" id="pv">Prev</button><span style="flex:1"></span><button class="btn pri" id="nx">Next</button></div>`;
+  $('#layer').appendChild(el);
+  const bars=el.querySelectorAll('.bar'),pg=el.querySelector('#pg');
+  el.querySelector('#x').onclick=()=>{el.remove();done()};
+  const nav=d=>{el.remove();if(chs[i+d])read(chs,i+d,m,done);else done()};
+  el.querySelector('#pv').onclick=()=>nav(-1);el.querySelector('#nx').onclick=()=>nav(1);
+  const mark=()=>{(rd[m.id]=rd[m.id]||{})[c.id]=1;S('rd',rd)};
+  try{const sr=srcs[m.src||'md'];if(!sr)throw new Error('Extension not installed');const files=await sr.pages(c.id,{saver:cfg.saver});if(!files.length)throw new Error('No pages');
+    if(cfg.mode==='strip'){pg.innerHTML=files.map(f=>`<img loading="lazy" referrerpolicy="no-referrer" src="${esc(f)}" alt="">`).join('');
+      pg.onscroll=()=>{if(pg.scrollTop+pg.clientHeight>=pg.scrollHeight-80)mark()};
+      pg.onclick=()=>bars.forEach(b=>b.classList.toggle('hide'))}
+    else{let p=0;const show=()=>{pg.innerHTML=`<img referrerpolicy="no-referrer" src="${esc(files[p])}" alt="">`;el.querySelector('#pp').textContent=(p+1)+'/'+files.length;if(p>=files.length-1)mark();const n=new Image();n.src=files[p+1]||files[p]};
+      show();pg.onclick=e=>{const x=e.clientX/innerWidth;if(x<.3){p>0?(p--,show()):nav(-1)}else if(x>.7){p<files.length-1?(p++,show()):nav(1)}else bars.forEach(b=>b.classList.toggle('hide'))}}
+  }catch(e){pg.innerHTML=`<p class="empty">${esc(e.message)}<br>Chapter could not load.</p>`}}
+rebuild();render();
+</script></body></html>
