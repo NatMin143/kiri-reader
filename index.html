@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#14161c"><title>Kiri Reader</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{--bg:#14161c;--sf:#1e212a;--ln:#2c303b;--tx:#e9e7e2;--mu:#8d93a3;--ac:#5fd0b0;color-scheme:dark}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
@@ -141,5 +142,6 @@ async function read(chs,i,m,done){
     else{let p=0;const show=()=>{pg.innerHTML=`<img referrerpolicy="no-referrer" src="${esc(files[p])}" alt="">`;el.querySelector('#pp').textContent=(p+1)+'/'+files.length;if(p>=files.length-1)mark();const n=new Image();n.src=files[p+1]||files[p]};
       show();pg.onclick=e=>{const x=e.clientX/innerWidth;if(x<.3){p>0?(p--,show()):nav(-1)}else if(x>.7){p<files.length-1?(p++,show()):nav(1)}else bars.forEach(b=>b.classList.toggle('hide'))}}
   }catch(e){pg.innerHTML=`<p class="empty">${esc(e.message)}<br>Chapter could not load.</p>`}}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 rebuild();render();
 </script></body></html>
